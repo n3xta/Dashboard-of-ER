@@ -1,0 +1,585 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Equipment Room Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Times New Roman', Times, serif;
+  background: #fff;
+  color: #000;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 40px 48px;
+  font-size: 16px;
+}
+
+header {
+  border-top: 3px solid #000;
+  border-bottom: 1px solid #000;
+  padding: 16px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 44px;
+}
+h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.header-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.header-meta { font-size: 12px; color: #666; }
+
+#year-select {
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  border: 1px solid #000;
+  background: none;
+  padding: 6px 12px;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 130px;
+}
+#year-select:focus { outline: none; }
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid #000;
+  margin-bottom: 60px;
+}
+.kpi { padding: 24px 28px; border-right: 1px solid #000; }
+.kpi:last-child { border-right: none; }
+.kpi-value { font-size: 48px; font-weight: 700; display: block; line-height: 1; margin-bottom: 10px; }
+.kpi-label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; display: block; color: #555; }
+
+section { margin-bottom: 64px; }
+.section-header {
+  border-top: 2px solid #000;
+  padding-top: 12px;
+  margin-bottom: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+h2 { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+.section-note { font-size: 12px; color: #666; }
+
+#loading {
+  padding: 80px 0;
+  font-size: 13px;
+  color: #666;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+svg text { font-family: 'Times New Roman', Times, serif; fill: #000; }
+.axis path, .axis line { stroke: #000; }
+.axis text { font-size: 12px; fill: #333; }
+.grid line { stroke: #e8e8e8; }
+.grid path { stroke: none; }
+
+.table-wrapper { border: 1px solid #000; max-height: 480px; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; }
+thead { position: sticky; top: 0; background: #000; color: #fff; z-index: 1; }
+th {
+  padding: 10px 16px;
+  text-align: left;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 400;
+  border-right: 1px solid #333;
+  font-family: 'Times New Roman', Times, serif;
+}
+th:last-child { border-right: none; }
+td { padding: 9px 16px; border-bottom: 1px solid #e8e8e8; border-right: 1px solid #f0f0f0; font-size: 13px; }
+td:last-child { border-right: none; }
+tr:nth-child(even) td { background: #f8f8f8; }
+tr:hover td { background: #f0f0f0; }
+.days-overdue { font-weight: 700; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Equipment Room  Dashboard</h1>
+  <div class="header-right">
+    <select id="year-select">
+      <option value="all">All Time</option>
+    </select>
+    <span class="header-meta">Data through Nov 2024</span>
+  </div>
+</header>
+
+<div id="loading">Loading CSV data&hellip;</div>
+
+<div id="dashboard" style="display:none">
+
+  <div class="kpi-row">
+    <div class="kpi">
+      <span class="kpi-value" id="kpi-checkouts">-</span>
+      <span class="kpi-label" id="kpi-checkouts-label">Total Checkouts</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-value">318</span>
+      <span class="kpi-label">Items Never Returned</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-value" id="kpi-models">-</span>
+      <span class="kpi-label">Equipment Models</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-value" id="kpi-cats">-</span>
+      <span class="kpi-label">Equipment Categories</span>
+    </div>
+  </div>
+
+  <section>
+    <div class="section-header">
+      <h2>Inventory vs. Demand  Top 15 Categories</h2>
+      <span class="section-note">Uncategorized excluded &middot; Demand side reflects selected period</span>
+    </div>
+    <div id="chart-comparison"></div>
+  </section>
+
+  <section>
+    <div class="section-header">
+      <h2>Checkout Volume Over Time</h2>
+      <span class="section-note" id="timeline-note">Annual totals &middot; All time</span>
+    </div>
+    <div id="chart-timeline"></div>
+  </section>
+
+  <section>
+    <div class="section-header">
+      <h2>Checkouts by Day of Week</h2>
+      <span class="section-note" id="dow-note">Reflects selected period</span>
+    </div>
+    <div id="chart-dow"></div>
+  </section>
+
+  <section>
+    <div class="section-header">
+      <h2> King(s) of Overdue</h2>
+      <span class="section-note" id="overdue-note">Items never returned &middot; sorted by days overdue</span>
+    </div>
+    <div id="chart-overdue-ranking"></div>
+  </section>
+
+</div>
+
+<script>
+// Hardcoded overdue list (pre-computed, never changes)
+const OVERDUE_ITEMS = [{"KitID":"2966","Type":"Uncategorized","Model":"Samsung Gear VR","Due":"2016-06-13","DaysOverdue":3557},{"KitID":"1844","Type":"Uncategorized","Model":"Kinect","Due":"2016-07-07","DaysOverdue":3533},{"KitID":"3959","Type":"Uncategorized","Model":"Rii Mini Multifunction wireless keyboard","Due":"2017-01-25","DaysOverdue":3331},{"KitID":"767","Type":"DSLR Cameras and Lenses","Model":"Canon 28-135mm lens","Due":"2017-05-18","DaysOverdue":3218},{"KitID":"2382","Type":"DSLR Cameras and Lenses","Model":"Canon 5D","Due":"2017-05-18","DaysOverdue":3218},{"KitID":"4433","Type":"Controller","Model":"Oulus Rift Touch","Due":"2017-07-13","DaysOverdue":3162},{"KitID":"2378","Type":"DSLR Cameras and Lenses","Model":"Canon 5D","Due":"2017-08-30","DaysOverdue":3114},{"KitID":"3483","Type":"Tripods","Model":"Manfrotto Tripod","Due":"2017-08-30","DaysOverdue":3114},{"KitID":"3267","Type":"Android Phones","Model":"Samsung Galaxy S6","Due":"2017-08-30","DaysOverdue":3114},{"KitID":"4787","Type":"Android Phones","Model":"Asus Zenfone","Due":"2017-12-31","DaysOverdue":2991},{"KitID":"4890","Type":"Uncategorized","Model":"Samsung 32GB Micro SD","Due":"2018-08-08","DaysOverdue":2771},{"KitID":"5203","Type":"Uncategorized","Model":"Mouse","Due":"2019-01-15","DaysOverdue":2611},{"KitID":"4558","Type":"Uncategorized","Model":"Philip Hue Bridge","Due":"2019-04-11","DaysOverdue":2525},{"KitID":"5592","Type":"Dongles and Adapters","Model":"Display Port","Due":"2019-04-14","DaysOverdue":2522},{"KitID":"6084","Type":"Specialty Cameras and Sensors","Model":"Ricoh Theta V","Due":"2019-05-16","DaysOverdue":2490},{"KitID":"3402","Type":"DSLR Cameras and Lenses","Model":"Canon 40mm Lens","Due":"2019-06-07","DaysOverdue":2468},{"KitID":"4828","Type":"Energy","Model":"USB Wall Charger Anker PowerPort+ 1","Due":"2019-06-16","DaysOverdue":2459},{"KitID":"4193","Type":"Uncategorized","Model":"Kinect","Due":"2019-09-24","DaysOverdue":2359},{"KitID":"4862","Type":"Dongles and Adapters","Model":"Dongle mini to HDMI","Due":"2019-10-11","DaysOverdue":2342},{"KitID":"2295","Type":"Mac Minis","Model":"Mac Mini (new)","Due":"2019-10-11","DaysOverdue":2342},{"KitID":"6299","Type":"Uncategorized","Model":"Ultra DMX Micro USB to 3 pin DMX","Due":"2019-10-18","DaysOverdue":2335},{"KitID":"3201","Type":"Uncategorized","Model":"Mouse","Due":"2020-02-11","DaysOverdue":2219},{"KitID":"2768","Type":"Uncategorized","Model":"Kinect","Due":"2020-03-11","DaysOverdue":2190},{"KitID":"4715","Type":"Specialty Cameras and Sensors","Model":"Raspberry Pi Camera Module v2 ","Due":"2020-03-14","DaysOverdue":2187},{"KitID":"773","Type":"Audio Interfaces","Model":"M-Audio Interface","Due":"2020-03-18","DaysOverdue":2183},{"KitID":"6336","Type":"Smart Light","Model":"Philips Light Strips","Due":"2021-03-03","DaysOverdue":1833},{"KitID":"6335","Type":"Smart Light","Model":"Philips Light Strips","Due":"2021-03-03","DaysOverdue":1833},{"KitID":"6587","Type":"Uncategorized","Model":"USB C Hub Dongle","Due":"2021-04-14","DaysOverdue":1791},{"KitID":"3679","Type":"Physical Computing","Model":"Force Sensing Resistor","Due":"2021-10-09","DaysOverdue":1613},{"KitID":"5081","Type":"Physical Computing","Model":"UltraSonic Sensor (Sparkfun)","Due":"2021-10-09","DaysOverdue":1613},{"KitID":"7294","Type":"Cables","Model":"iPhone lightning cable","Due":"2021-12-11","DaysOverdue":1550},{"KitID":"6781","Type":"Webcams","Model":"Logitech C920","Due":"2022-02-03","DaysOverdue":1496},{"KitID":"6450","Type":"Physical Computing","Model":"Raspberry Pi 3 w/ Case","Due":"2022-03-30","DaysOverdue":1441},{"KitID":"7010","Type":"Dongles and Adapters","Model":"Charjen Pro USB-C HUB","Due":"2022-03-31","DaysOverdue":1440},{"KitID":"7285","Type":"Uncategorized","Model":"Other","Due":"2022-04-07","DaysOverdue":1433},{"KitID":"5616","Type":"Cables","Model":"ethernet Crossover","Due":"2022-04-07","DaysOverdue":1433},{"KitID":"1767","Type":"Audio Interfaces","Model":"Audio Mixer","Due":"2022-04-07","DaysOverdue":1433},{"KitID":"2872","Type":"Controller","Model":"Mobile Wireless Controller Steel Series","Due":"2022-05-07","DaysOverdue":1403},{"KitID":"7778","Type":"Laptops","Model":"MSI GE66 Raider","Due":"2022-05-10","DaysOverdue":1400},{"KitID":"2738","Type":"Android Phones","Model":"Nexus 5","Due":"2022-05-17","DaysOverdue":1393},{"KitID":"7796","Type":"Android Phones","Model":"Google Pixel 6","Due":"2022-06-08","DaysOverdue":1371},{"KitID":"7268","Type":"Uncategorized","Model":"Other","Due":"2022-06-15","DaysOverdue":1364},{"KitID":"5205","Type":"Uncategorized","Model":"USB C macbook charger","Due":"2022-06-23","DaysOverdue":1356},{"KitID":"4104","Type":"Cables","Model":"HDMI","Due":"2022-06-23","DaysOverdue":1356},{"KitID":"7142","Type":"Controller","Model":"ENTTEC DMX USB PRO MK2","Due":"2022-12-11","DaysOverdue":1185},{"KitID":"7143","Type":"Controller","Model":"ENTTEC DMX USB PRO MK2","Due":"2022-12-11","DaysOverdue":1185},{"KitID":"7957","Type":"Dongles and Adapters","Model":"USB C Hub","Due":"2023-01-26","DaysOverdue":1139},{"KitID":"8224","Type":"Physical Computing","Model":"Arduino Nano 33 IOT","Due":"2023-02-02","DaysOverdue":1132},{"KitID":"7852","Type":"Uncategorized","Model":"Mouse","Due":"2023-02-09","DaysOverdue":1125},{"KitID":"6470","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6469","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6468","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6460","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6471","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6444","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6445","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6443","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"6472","Type":"Uncategorized","Model":"Oculus Quest","Due":"2023-02-10","DaysOverdue":1124},{"KitID":"8044","Type":"Dongles and Adapters","Model":"iPhone Charger Adapter","Due":"2023-02-13","DaysOverdue":1121},{"KitID":"8172","Type":"Uncategorized","Model":"USB C macbook charger","Due":"2023-02-27","DaysOverdue":1107},{"KitID":"7676","Type":"Physical Computing","Model":"Open PIR","Due":"2023-03-31","DaysOverdue":1075},{"KitID":"6871","Type":"Physical Computing","Model":"I2C OLED Display Module 0.96 inches","Due":"2023-04-04","DaysOverdue":1071},{"KitID":"8240","Type":"Physical Computing","Model":"Arduino Nano 33 IOT","Due":"2023-04-05","DaysOverdue":1070},{"KitID":"8657","Type":"Specialty Cameras and Sensors","Model":"Insta360 X3","Due":"2023-04-07","DaysOverdue":1068},{"KitID":"5927","Type":"Laptops","Model":"MSi Charger","Due":"2023-04-10","DaysOverdue":1065},{"KitID":"5673","Type":"Uncategorized","Model":"Oculus Rift with Touch Controllers","Due":"2023-04-26","DaysOverdue":1049},{"KitID":"2102","Type":"Uncategorized","Model":"Other","Due":"2023-04-28","DaysOverdue":1047},{"KitID":"5511","Type":"Uncategorized","Model":"Other","Due":"2023-04-29","DaysOverdue":1046},{"KitID":"7965","Type":"Uncategorized","Model":"USB-C HUB","Due":"2023-05-31","DaysOverdue":1014},{"KitID":"6768","Type":"VR Headset","Model":"Oculus Quest 2","Due":"2023-06-21","DaysOverdue":993},{"KitID":"5649","Type":"DSLR Cameras and Lenses","Model":"Canon 5D MARK IV","Due":"2023-09-16","DaysOverdue":906},{"KitID":"6732","Type":"DSLR Cameras and Lenses","Model":"Canon 50mm f/1.4 Lens","Due":"2023-09-16","DaysOverdue":906},{"KitID":"5714","Type":"Specialty Cameras and Sensors","Model":"IPEVO","Due":"2023-09-26","DaysOverdue":896},{"KitID":"9200","Type":"Physical Computing","Model":"Right Angle Gear Motor","Due":"2023-10-13","DaysOverdue":879},{"KitID":"6762","Type":"VR Headset","Model":"Oculus Quest 2","Due":"2023-11-20","DaysOverdue":841},{"KitID":"7464","Type":"Uncategorized","Model":"Other","Due":"2023-12-25","DaysOverdue":806},{"KitID":"9046","Type":"Physical Computing","Model":"UltraSonic Sensor (Sparkfun)","Due":"2024-02-13","DaysOverdue":756},{"KitID":"532","Type":"Uncategorized","Model":"Other","Due":"2024-02-26","DaysOverdue":743},{"KitID":"6238","Type":"Uncategorized","Model":"Audio Splitter 3.5mm","Due":"2024-03-15","DaysOverdue":725},{"KitID":"8165","Type":"VR Headset","Model":"Meta Quest Pro","Due":"2024-03-31","DaysOverdue":709},{"KitID":"9958","Type":"Misc","Model":"Ray-Ban Meta Glasses","Due":"2024-03-31","DaysOverdue":709},{"KitID":"8394","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-04-02","DaysOverdue":707},{"KitID":"9712","Type":"Physical Computing","Model":"AC/DC 5V 1A Adapter + Interchangeable DC Plugs","Due":"2024-04-10","DaysOverdue":699},{"KitID":"9688","Type":"Physical Computing","Model":"Alligator Clips Set of 6","Due":"2024-04-10","DaysOverdue":699},{"KitID":"2732","Type":"Uncategorized","Model":"Kingston Card Reader","Due":"2024-04-23","DaysOverdue":686},{"KitID":"1056","Type":"Uncategorized","Model":"Other","Due":"2024-04-23","DaysOverdue":686},{"KitID":"3262","Type":"Uncategorized","Model":"Headphones Noise Cancellation Audio Technica","Due":"2024-04-25","DaysOverdue":684},{"KitID":"8765","Type":"Controller","Model":"LEAP motion","Due":"2024-04-25","DaysOverdue":684},{"KitID":"9871","Type":"DSLR Cameras and Lenses","Model":"Sigma 50-100mm F1.8 DC","Due":"2024-05-08","DaysOverdue":671},{"KitID":"9869","Type":"DSLR Cameras and Lenses","Model":"Black Magic Pocket","Due":"2024-05-08","DaysOverdue":671},{"KitID":"8730","Type":"Laptops","Model":"MSI GS66 STEALTH","Due":"2024-05-09","DaysOverdue":670},{"KitID":"963","Type":"Uncategorized","Model":"Other","Due":"2024-05-09","DaysOverdue":670},{"KitID":"6456","Type":"Uncategorized","Model":"JBL","Due":"2024-05-09","DaysOverdue":670},{"KitID":"9655","Type":"Monitors","Model":"Planar","Due":"2024-06-05","DaysOverdue":643},{"KitID":"536","Type":"Uncategorized","Model":"Other","Due":"2024-06-05","DaysOverdue":643},{"KitID":"9963","Type":"Shop Supplies","Model":"Glue Gun","Due":"2024-06-07","DaysOverdue":641},{"KitID":"984","Type":"Uncategorized","Model":"Other","Due":"2024-06-09","DaysOverdue":639},{"KitID":"296","Type":"Uncategorized","Model":"Other","Due":"2024-06-11","DaysOverdue":637},{"KitID":"971","Type":"Uncategorized","Model":"Other","Due":"2024-06-14","DaysOverdue":634},{"KitID":"534","Type":"Uncategorized","Model":"Other","Due":"2024-06-15","DaysOverdue":633},{"KitID":"6749","Type":"Webcams","Model":"Logitech C615","Due":"2024-06-21","DaysOverdue":627},{"KitID":"8075","Type":"Dongles and Adapters","Model":"USB C Hub","Due":"2024-06-21","DaysOverdue":627},{"KitID":"10398","Type":"Webcams","Model":"Logitech C615","Due":"2024-06-30","DaysOverdue":618},{"KitID":"9995","Type":"Projectors","Model":"optoma ML1080ST","Due":"2024-06-30","DaysOverdue":618},{"KitID":"10057","Type":"keyboard","Model":"Matias Keyboard","Due":"2024-06-30","DaysOverdue":618},{"KitID":"533","Type":"Uncategorized","Model":"Other","Due":"2024-07-19","DaysOverdue":599},{"KitID":"8060","Type":"Midi Controller","Model":"Ableton Push","Due":"2024-07-19","DaysOverdue":599},{"KitID":"8756","Type":"Video Cameras","Model":"GoPro11","Due":"2024-07-19","DaysOverdue":599},{"KitID":"4937","Type":"Uncategorized","Model":"USB C cable","Due":"2024-07-19","DaysOverdue":599},{"KitID":"702","Type":"Uncategorized","Model":"Other","Due":"2024-07-25","DaysOverdue":593},{"KitID":"5584","Type":"Uncategorized","Model":"Other","Due":"2024-07-27","DaysOverdue":591},{"KitID":"3328","Type":"Cables","Model":"HDMI","Due":"2024-08-15","DaysOverdue":572},{"KitID":"8459","Type":"Physical Computing","Model":"DRV8833 Motor Driver","Due":"2024-08-16","DaysOverdue":571},{"KitID":"10363","Type":"Cables","Model":"usbc to usbc cable","Due":"2024-09-11","DaysOverdue":545},{"KitID":"8139","Type":"Uncategorized","Model":"Macbook Air Charger","Due":"2024-09-11","DaysOverdue":545},{"KitID":"10334","Type":"Audio Interfaces","Model":"Volt Audio Interface","Due":"2024-09-12","DaysOverdue":544},{"KitID":"10457","Type":"Dongles and Adapters","Model":"Belkin USB-C Hub","Due":"2024-09-17","DaysOverdue":539},{"KitID":"10344","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-09-20","DaysOverdue":536},{"KitID":"1911","Type":"DSLR Cameras and Lenses","Model":"Canon Speedlite 430EX II Flash","Due":"2024-09-21","DaysOverdue":535},{"KitID":"9597","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-09-24","DaysOverdue":532},{"KitID":"5398","Type":"Specialty Cameras and Sensors","Model":"Polar Heart Rate Bluetooth H7","Due":"2024-09-24","DaysOverdue":532},{"KitID":"7878","Type":"Laptops","Model":"Macbook Charger","Due":"2024-09-24","DaysOverdue":532},{"KitID":"3446","Type":"DSLR Cameras and Lenses","Model":"Canon 50mm f/1.4 Lens","Due":"2024-09-28","DaysOverdue":528},{"KitID":"3450","Type":"DSLR Cameras and Lenses","Model":"Canon 50mm f/1.4 Lens","Due":"2024-09-28","DaysOverdue":528},{"KitID":"3451","Type":"DSLR Cameras and Lenses","Model":"Canon 50mm f/1.4 Lens","Due":"2024-09-28","DaysOverdue":528},{"KitID":"2749","Type":"DSLR Cameras and Lenses","Model":"Canon 5D","Due":"2024-09-28","DaysOverdue":528},{"KitID":"3426","Type":"DSLR Cameras and Lenses","Model":"Sigma 24-105mm SLR Lens","Due":"2024-09-28","DaysOverdue":528},{"KitID":"3445","Type":"DSLR Cameras and Lenses","Model":"Canon 50mm f/1.4 Lens","Due":"2024-09-28","DaysOverdue":528},{"KitID":"10463","Type":"Cables","Model":"iPhone lightning cable","Due":"2024-10-01","DaysOverdue":525},{"KitID":"7555","Type":"Physical Computing","Model":"Proximity Light Gesture APDS9960","Due":"2024-10-01","DaysOverdue":525},{"KitID":"187","Type":"Uncategorized","Model":"Other","Due":"2024-10-02","DaysOverdue":524},{"KitID":"9873","Type":"Mac Minis","Model":"Mac Mini 2023 M2","Due":"2024-10-03","DaysOverdue":523},{"KitID":"7871","Type":"Webcams","Model":"Logitech C920","Due":"2024-10-03","DaysOverdue":523},{"KitID":"537","Type":"Uncategorized","Model":"Other","Due":"2024-10-04","DaysOverdue":522},{"KitID":"10372","Type":"Audio Interfaces","Model":"Scarlett 4i4","Due":"2024-10-05","DaysOverdue":521},{"KitID":"170","Type":"Uncategorized","Model":"Mouse","Due":"2024-10-05","DaysOverdue":521},{"KitID":"6748","Type":"Webcams","Model":"Logitech C615","Due":"2024-10-05","DaysOverdue":521},{"KitID":"8032","Type":"Phone Accessory","Model":"Smartphone Mount","Due":"2024-10-08","DaysOverdue":518},{"KitID":"6751","Type":"Webcams","Model":"Logitech C615","Due":"2024-10-11","DaysOverdue":515},{"KitID":"10133","Type":"Mac Minis","Model":"Mac Mini 2023 M2","Due":"2024-10-12","DaysOverdue":514},{"KitID":"9883","Type":"Shop Supplies","Model":"Regular Scissors ","Due":"2024-10-13","DaysOverdue":513},{"KitID":"10256","Type":"Headphones","Model":"Sony WH-CH720N Noise Canceling Wireless Headphones","Due":"2024-10-14","DaysOverdue":512},{"KitID":"9964","Type":"Shop Supplies","Model":"Glue Gun","Due":"2024-10-14","DaysOverdue":512},{"KitID":"10255","Type":"Headphones","Model":"Sony WH-CH720N Noise Canceling Wireless Headphones","Due":"2024-10-14","DaysOverdue":512},{"KitID":"1294","Type":"Monitors","Model":"samsung monitor","Due":"2024-10-17","DaysOverdue":509},{"KitID":"4044","Type":"Uncategorized","Model":"Myo","Due":"2024-10-18","DaysOverdue":508},{"KitID":"7985","Type":"Drone","Model":"DJI MAVRIC AIR 2 LCD CONTROLLER","Due":"2024-10-18","DaysOverdue":508},{"KitID":"6937","Type":"wireless transmission","Model":"SONY Wireless System Kit URX-P2 and URX-B2","Due":"2024-10-18","DaysOverdue":508},{"KitID":"8655","Type":"Specialty Cameras and Sensors","Model":"Insta360 X3","Due":"2024-10-18","DaysOverdue":508},{"KitID":"531","Type":"Uncategorized","Model":"Other","Due":"2024-10-18","DaysOverdue":508},{"KitID":"722","Type":"Uncategorized","Model":"Epson Perfection V300 Photo Flatbed Scanner","Due":"2024-10-22","DaysOverdue":504},{"KitID":"9153","Type":"Laptops","Model":"Classroom Laptop","Due":"2024-10-22","DaysOverdue":504},{"KitID":"9923","Type":"Physical Computing","Model":"Sound Detector","Due":"2024-10-23","DaysOverdue":503},{"KitID":"9701","Type":"Physical Computing","Model":"MSR-R500 Digital Multimeter","Due":"2024-10-24","DaysOverdue":502},{"KitID":"530","Type":"Uncategorized","Model":"Other","Due":"2024-10-25","DaysOverdue":501},{"KitID":"10505","Type":"Shop Supplies","Model":"Glue Gun","Due":"2024-10-28","DaysOverdue":498},{"KitID":"10234","Type":"Uncategorized","Model":"Macbook Air Charger","Due":"2024-10-28","DaysOverdue":498},{"KitID":"8766","Type":"Misc","Model":"GIWOX Hologram Fan","Due":"2024-10-28","DaysOverdue":498},{"KitID":"10218","Type":"Uncategorized","Model":"USB C macbook charger","Due":"2024-10-30","DaysOverdue":496},{"KitID":"9965","Type":"Shop Supplies","Model":"Calipers","Due":"2024-10-30","DaysOverdue":496},{"KitID":"9777","Type":"VR Headset","Model":"Meta Quest 3","Due":"2024-10-30","DaysOverdue":496},{"KitID":"9613","Type":"Uncategorized","Model":"Headphones Noise Cancellation Audio Technica","Due":"2024-10-30","DaysOverdue":496},{"KitID":"7800","Type":"Audio Recorders","Model":"Scarlett 2i2","Due":"2024-10-30","DaysOverdue":496},{"KitID":"10146","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-10-31","DaysOverdue":495},{"KitID":"410","Type":"Sound Boards","Model":"TAPCO MIXER 50","Due":"2024-10-31","DaysOverdue":495},{"KitID":"10306","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-10-31","DaysOverdue":495},{"KitID":"10469","Type":"Cables","Model":"HDMI to USB-C cable","Due":"2024-11-01","DaysOverdue":494},{"KitID":"9770","Type":"VR Headset","Model":"Meta Quest 3","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10254","Type":"Tripods","Model":"NEEWER Tabletop Tripod","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10145","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8781","Type":"Laptops","Model":"2023 MacBook Pro 16\" M2","Due":"2024-11-01","DaysOverdue":494},{"KitID":"9280","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-01","DaysOverdue":494},{"KitID":"9274","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10513","Type":"Portable Charger","Model":"USB-C 96W power Adapter","Due":"2024-11-01","DaysOverdue":494},{"KitID":"9714","Type":"Physical Computing","Model":"AC/DC 5V 1A Adapter + Interchangeable DC Plugs","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10467","Type":"Cables","Model":"HDMI to USB-C cable","Due":"2024-11-01","DaysOverdue":494},{"KitID":"9126","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10360","Type":"Cables","Model":"usbc to usbc cable","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8815","Type":"Laptops","Model":"Asus ROG strix","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10332","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8782","Type":"Laptops","Model":"2023 MacBook Pro 16\" M2","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8825","Type":"Laptops","Model":"Asus ROG Strix Charger","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8822","Type":"Laptops","Model":"Asus ROG Strix Charger","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8816","Type":"Laptops","Model":"Asus ROG strix","Due":"2024-11-01","DaysOverdue":494},{"KitID":"1859","Type":"Uncategorized","Model":"Kinect","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7950","Type":"Cables","Model":"Oculus Quest 2 link cable","Due":"2024-11-01","DaysOverdue":494},{"KitID":"2390","Type":"Uncategorized","Model":"Kinect","Due":"2024-11-01","DaysOverdue":494},{"KitID":"1668","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-01","DaysOverdue":494},{"KitID":"10514","Type":"Multi-Display Adapters","Model":"HDMI 2.0 Splitter","Due":"2024-11-01","DaysOverdue":494},{"KitID":"1791","Type":"Tripods","Model":"Manfrotto Arm","Due":"2024-11-01","DaysOverdue":494},{"KitID":"2476","Type":"Uncategorized","Model":"Other","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7372","Type":"Physical Computing","Model":"Right Angle Gear Motor","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7397","Type":"Physical Computing","Model":"Right Angle Gear Motor","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7477","Type":"Microphones","Model":"Vocal Microphone","Due":"2024-11-01","DaysOverdue":494},{"KitID":"4793","Type":"DVD/Blu-ray Players","Model":"Pioneer","Due":"2024-11-01","DaysOverdue":494},{"KitID":"6024","Type":"Projectors","Model":"Sony Mobile Projector","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7334","Type":"Physical Computing","Model":"Motor Driver - Dual","Due":"2024-11-01","DaysOverdue":494},{"KitID":"966","Type":"Uncategorized","Model":"Other","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8654","Type":"Specialty Cameras and Sensors","Model":"Insta360 X3","Due":"2024-11-01","DaysOverdue":494},{"KitID":"7152","Type":"Physical Computing","Model":"Speaker 8ohm","Due":"2024-11-01","DaysOverdue":494},{"KitID":"8068","Type":"Webcams","Model":"Logitech C615","Due":"2024-11-01","DaysOverdue":494},{"KitID":"6755","Type":"Projectors","Model":"Optoma ZH406ST-W","Due":"2024-11-02","DaysOverdue":493},{"KitID":"10475","Type":"Cables","Model":"HDMI to USB-C cable","Due":"2024-11-02","DaysOverdue":493},{"KitID":"8719","Type":"Projectors","Model":"Optoma ZH406STx","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9468","Type":"Uncategorized","Model":"Headphones","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9465","Type":"Uncategorized","Model":"Headphones","Due":"2024-11-02","DaysOverdue":493},{"KitID":"10502","Type":"Mouse","Model":"MSI mouse","Due":"2024-11-02","DaysOverdue":493},{"KitID":"6756","Type":"Projectors","Model":"Optoma ZH406ST-W","Due":"2024-11-02","DaysOverdue":493},{"KitID":"1576","Type":"Lights","Model":"Lighting Support","Due":"2024-11-02","DaysOverdue":493},{"KitID":"1067","Type":"Uncategorized","Model":"Other","Due":"2024-11-02","DaysOverdue":493},{"KitID":"1628","Type":"Uncategorized","Model":"Headphones","Due":"2024-11-02","DaysOverdue":493},{"KitID":"1579","Type":"Lights","Model":"Lighting Support","Due":"2024-11-02","DaysOverdue":493},{"KitID":"2266","Type":"Tripods","Model":"Manfrotto Arm","Due":"2024-11-02","DaysOverdue":493},{"KitID":"10015","Type":"Tripods","Model":"Manfrotto Arm","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9999","Type":"Uncategorized","Model":"Ableton Push 3","Due":"2024-11-02","DaysOverdue":493},{"KitID":"10409","Type":"Physical Computing","Model":"Medium Breadboard","Due":"2024-11-02","DaysOverdue":493},{"KitID":"3985","Type":"Monitors","Model":"Samsung UHD Monitor","Due":"2024-11-02","DaysOverdue":493},{"KitID":"8090","Type":"Uncategorized","Model":"Headphones","Due":"2024-11-02","DaysOverdue":493},{"KitID":"7915","Type":"Audio Recorders","Model":"Zoom H4N Pro","Due":"2024-11-02","DaysOverdue":493},{"KitID":"8088","Type":"Uncategorized","Model":"Headphones","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9269","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-02","DaysOverdue":493},{"KitID":"8086","Type":"Wacom Tablets","Model":"Wacom Intuos Pro","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9317","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-02","DaysOverdue":493},{"KitID":"7839","Type":"Gimbal","Model":"DJI OM5","Due":"2024-11-02","DaysOverdue":493},{"KitID":"8656","Type":"Specialty Cameras and Sensors","Model":"Insta360 X3","Due":"2024-11-02","DaysOverdue":493},{"KitID":"9789","Type":"Uncategorized","Model":"C STAND","Due":"2024-11-03","DaysOverdue":492},{"KitID":"7158","Type":"Physical Computing","Model":"Speaker 8ohm","Due":"2024-11-03","DaysOverdue":492},{"KitID":"10422","Type":"Uncategorized","Model":"USB Female to C","Due":"2024-11-03","DaysOverdue":492},{"KitID":"10124","Type":"Physical Computing","Model":"Teensy 4.0 IMXRT1062 ","Due":"2024-11-04","DaysOverdue":491},{"KitID":"4033","Type":"Physical Computing","Model":"Flora Accelerometer","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10165","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10167","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-04","DaysOverdue":491},{"KitID":"9930","Type":"Physical Computing","Model":"Mic Amp - MAX4466","Due":"2024-11-04","DaysOverdue":491},{"KitID":"4627","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-04","DaysOverdue":491},{"KitID":"9321","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-04","DaysOverdue":491},{"KitID":"22","Type":"Video Cameras","Model":"Panasonic AG-HMC40P","Due":"2024-11-04","DaysOverdue":491},{"KitID":"9918","Type":"Physical Computing","Model":"Sound Detector","Due":"2024-11-04","DaysOverdue":491},{"KitID":"9919","Type":"Physical Computing","Model":"Sound Detector","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10319","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10402","Type":"Physical Computing","Model":"Medium Breadboard","Due":"2024-11-04","DaysOverdue":491},{"KitID":"8536","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-11-04","DaysOverdue":491},{"KitID":"339","Type":"Webcams","Model":"Logitech USB Webcam","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10472","Type":"Cables","Model":"HDMI to USB-C cable","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10299","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10339","Type":"Webcams","Model":"Logitech C615","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10300","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10500","Type":"Webcams","Model":"Logitech C920s","Due":"2024-11-04","DaysOverdue":491},{"KitID":"10498","Type":"Webcams","Model":"Logitech C920","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9323","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-05","DaysOverdue":490},{"KitID":"8804","Type":"Tripods","Model":"Manfrotto Tripod 290 xtra","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9910","Type":"Physical Computing","Model":"Servo Motor HS-318","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9117","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-05","DaysOverdue":490},{"KitID":"10166","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-05","DaysOverdue":490},{"KitID":"10338","Type":"Physical Computing","Model":"Mini Thermal Receipt Printer","Due":"2024-11-05","DaysOverdue":490},{"KitID":"10342","Type":"Projectors","Model":"optoma ML1080ST","Due":"2024-11-05","DaysOverdue":490},{"KitID":"10297","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-05","DaysOverdue":490},{"KitID":"10141","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-05","DaysOverdue":490},{"KitID":"6922","Type":"Physical Computing","Model":"Pulse Oximeter and Heart Rate Sensor","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9628","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-05","DaysOverdue":490},{"KitID":"7651","Type":"Physical Computing","Model":"Pulse Oximeter and Heart Rate Sensor MAX30102","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9415","Type":"Physical Computing","Model":"Pulse Sensor","Due":"2024-11-05","DaysOverdue":490},{"KitID":"9334","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-05","DaysOverdue":490},{"KitID":"3636","Type":"Physical Computing","Model":"Adafruit Fona 3G Cel","Due":"2024-11-06","DaysOverdue":489},{"KitID":"9332","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-06","DaysOverdue":489},{"KitID":"10315","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-06","DaysOverdue":489},{"KitID":"8989","Type":"Physical Computing","Model":"Micro Switch","Due":"2024-11-06","DaysOverdue":489},{"KitID":"8986","Type":"Physical Computing","Model":"Micro Switch","Due":"2024-11-06","DaysOverdue":489},{"KitID":"9917","Type":"Physical Computing","Model":"Sound Detector","Due":"2024-11-06","DaysOverdue":489},{"KitID":"10162","Type":"Physical Computing","Model":"Arduino Nano 33 BLE  Sense","Due":"2024-11-06","DaysOverdue":489},{"KitID":"9340","Type":"Physical Computing","Model":"Arduino Nano 33 IOT","Due":"2024-11-06","DaysOverdue":489},{"KitID":"9343","Type":"Physical Computing","Model":"Arduino Nano 33 IOT","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9609","Type":"Physical Computing","Model":"Linear Actuator FIT0805","Due":"2024-11-07","DaysOverdue":488},{"KitID":"7308","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10308","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10320","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9054","Type":"Physical Computing","Model":"UltraSonic Sensor (Sparkfun)","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9385","Type":"Soft Lab","Model":"Conductive Thread Kit","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10316","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9236","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9453","Type":"Physical Computing","Model":"Servo Motor HS-318","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10210","Type":"Physical Computing","Model":"Speaker 8ohm","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9328","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-07","DaysOverdue":488},{"KitID":"7347","Type":"Physical Computing","Model":"Motor Driver - Dual","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10281","Type":"Physical Computing","Model":"80kg High Torque RC Servo","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10277","Type":"Physical Computing","Model":"80kg High Torque RC Servo","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10403","Type":"Physical Computing","Model":"Medium Breadboard","Due":"2024-11-07","DaysOverdue":488},{"KitID":"10275","Type":"Physical Computing","Model":"80kg High Torque RC Servo","Due":"2024-11-07","DaysOverdue":488},{"KitID":"9131","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-08","DaysOverdue":487},{"KitID":"9319","Type":"Physical Computing","Model":"Stepper Motor","Due":"2024-11-08","DaysOverdue":487},{"KitID":"9359","Type":"Physical Computing","Model":"Arduino Nano 33 IOT","Due":"2024-11-11","DaysOverdue":484},{"KitID":"9322","Type":"Physical Computing","Model":"Breadboard","Due":"2024-11-11","DaysOverdue":484},{"KitID":"10304","Type":"Cables","Model":"USB C to Micro USB","Due":"2024-11-11","DaysOverdue":484},{"KitID":"6791","Type":"Physical Computing","Model":"Programable Air","Due":"2024-11-12","DaysOverdue":483},{"KitID":"7690","Type":"Physical Computing","Model":"Programable Air","Due":"2024-11-12","DaysOverdue":483},{"KitID":"7692","Type":"Physical Computing","Model":"Programable Air","Due":"2024-11-12","DaysOverdue":483},{"KitID":"10348","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-11-12","DaysOverdue":483},{"KitID":"9600","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-13","DaysOverdue":482},{"KitID":"7615","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-13","DaysOverdue":482},{"KitID":"9634","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-13","DaysOverdue":482},{"KitID":"9601","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-13","DaysOverdue":482},{"KitID":"9637","Type":"Physical Computing","Model":"VL53L0X Time of Flight Distance Sensor","Due":"2024-11-13","DaysOverdue":482},{"KitID":"23","Type":"Video Cameras","Model":"Panasonic AG-HMC40P","Due":"2024-11-16","DaysOverdue":479},{"KitID":"8783","Type":"Laptops","Model":"2023 MacBook Pro 16\" M2","Due":"2024-11-22","DaysOverdue":473},{"KitID":"9671","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"9663","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"9676","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"9674","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"9681","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"9679","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-10","DaysOverdue":455},{"KitID":"10013","Type":"Tripods","Model":"Manfrotto Arm","Due":"2024-12-13","DaysOverdue":452},{"KitID":"10356","Type":"Mouse","Model":"The Lenovo Essential USB Mouse ","Due":"2024-12-13","DaysOverdue":452},{"KitID":"10347","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-12-13","DaysOverdue":452},{"KitID":"10330","Type":"Dongles and Adapters","Model":"usb c to usb a female","Due":"2024-12-13","DaysOverdue":452},{"KitID":"10423","Type":"Uncategorized","Model":"USB Female to C","Due":"2024-12-13","DaysOverdue":452},{"KitID":"8191","Type":"Android Phones","Model":"Pixel 3","Due":"2024-12-13","DaysOverdue":452},{"KitID":"7798","Type":"Uncategorized","Model":"Keyboard","Due":"2024-12-13","DaysOverdue":452},{"KitID":"667","Type":"Uncategorized","Model":"Keyboard","Due":"2024-12-13","DaysOverdue":452},{"KitID":"9675","Type":"Physical Computing","Model":"12V Power Supply","Due":"2024-12-31","DaysOverdue":434}]
+;
+
+// Load both CSVs; only keep the columns we actually need
+Promise.all([
+  d3.csv('data/ER%20checkouts.csv', function(d) {
+    if (!d.DateOut) return null;
+    var dt = new Date(d.DateOut);
+    if (isNaN(dt)) return null;
+    return { type: d.TypeName, dateOut: dt };
+  }),
+  d3.csv('data/ER%20Inventory%20OK.csv', function(d) {
+    return { type: d.TypeName, model: d.ModelName, kits: +d.NumKitsOK };
+  })
+]).then(function(results) {
+  var checkoutsRaw = results[0];
+  var inventory    = results[1];
+
+  // d3.csv row function can return null to skip rows
+  var checkouts = checkoutsRaw.filter(function(d) { return d !== null; });
+
+  // Inventory aggregation  static, never changes with filter
+  var inventoryByType = {};
+  inventory.forEach(function(d) {
+    inventoryByType[d.type] = (inventoryByType[d.type] || 0) + d.kits;
+  });
+
+  // Static KPIs from inventory
+  var allModels = new Set(inventory.map(function(d) { return d.model; }));
+  var allCats   = new Set(inventory.map(function(d) { return d.type; }));
+  document.getElementById('kpi-models').textContent = allModels.size.toLocaleString();
+  document.getElementById('kpi-cats').textContent   = allCats.size.toLocaleString();
+
+  // Show dashboard
+  document.getElementById('loading').style.display   = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+
+  var currentPeriod = 'all';
+
+  function filterCheckouts(period) {
+    if (period === 'all') return checkouts;
+    return checkouts.filter(function(d) {
+      return d.dateOut.getFullYear().toString() === period;
+    });
+  }
+
+  function update(period) {
+    currentPeriod = period;
+    var filtered = filterCheckouts(period);
+
+    document.getElementById('kpi-checkouts').textContent =
+      filtered.length.toLocaleString();
+    document.getElementById('kpi-checkouts-label').textContent =
+      period === 'all' ? 'Total Checkouts (All Time)' : ('Checkouts in ' + period);
+
+    drawComparison(filtered);
+    drawTimeline(filtered);
+    drawDayOfWeek(filtered);
+    drawOverdueRanking(period);
+  }
+
+  //  Chart: Inventory vs Demand 
+  function drawComparison(filtered) {
+    d3.select('#chart-comparison').selectAll('*').remove();
+
+    var counts = {};
+    filtered.forEach(function(d) {
+      if (d.type === 'Uncategorized') return;
+      counts[d.type] = (counts[d.type] || 0) + 1;
+    });
+
+    var top15 = Object.entries(counts)
+      .map(function(e) { return { type: e[0], count: e[1] }; })
+      .sort(function(a, b) { return b.count - a.count; })
+      .slice(0, 15);
+
+    if (!top15.length) return;
+
+    var el     = document.getElementById('chart-comparison');
+    var totalW = el.clientWidth || 1100;
+    var labelW = 230;
+    var barZoneW = (totalW - labelW - 80) / 2;
+    var mTop = 32, mBot = 44, rowH = 32;
+    var H = top15.length * rowH + mTop + mBot;
+
+    var svg   = d3.select('#chart-comparison').append('svg').attr('width', totalW).attr('height', H);
+    var types = top15.map(function(d) { return d.type; });
+
+    var xInv = d3.scaleLinear()
+      .domain([0, d3.max(types, function(t) { return inventoryByType[t] || 0; })])
+      .range([barZoneW, 0]);
+    var xCo = d3.scaleLinear()
+      .domain([0, d3.max(top15, function(d) { return d.count; })])
+      .range([0, barZoneW]);
+    var yBand = d3.scaleBand().domain(types).range([mTop, H - mBot]).padding(0.3);
+
+    // Left: Inventory bars
+    var gInv = svg.append('g').attr('transform', 'translate(8,0)');
+    gInv.selectAll('rect').data(top15).join('rect')
+      .attr('x', function(d) { return xInv(inventoryByType[d.type] || 0); })
+      .attr('y', function(d) { return yBand(d.type); })
+      .attr('width',  function(d) { return barZoneW - xInv(inventoryByType[d.type] || 0); })
+      .attr('height', yBand.bandwidth())
+      .attr('fill', '#000');
+    gInv.selectAll('.lv').data(top15).join('text').attr('class','lv')
+      .attr('x', function(d) { return xInv(inventoryByType[d.type] || 0) - 5; })
+      .attr('y', function(d) { return yBand(d.type) + yBand.bandwidth()/2 + 5; })
+      .attr('text-anchor','end').attr('font-size', 12)
+      .text(function(d) { return (inventoryByType[d.type] || 0).toLocaleString(); });
+    gInv.append('g').attr('class','axis').attr('transform','translate(0,' + (H-mBot) + ')')
+      .call(d3.axisBottom(xInv).ticks(4).tickFormat(d3.format(',d')))
+      .selectAll('text').attr('font-size', 12);
+    gInv.append('text').attr('x', barZoneW/2).attr('y', 14)
+      .attr('text-anchor','middle').attr('font-size', 12).attr('font-weight', 700)
+      .attr('letter-spacing','0.08em').text('KITS IN INVENTORY');
+
+    // Center: Category labels
+    svg.append('g').attr('transform','translate(' + (8 + barZoneW + 12) + ',0)')
+      .selectAll('text').data(top15).join('text')
+      .attr('x', labelW / 2)
+      .attr('y', function(d) { return yBand(d.type) + yBand.bandwidth()/2 + 5; })
+      .attr('text-anchor','middle').attr('font-size', 13)
+      .text(function(d) { return d.type; });
+
+    // Right: Checkout bars
+    var gCo = svg.append('g').attr('transform','translate(' + (8 + barZoneW + labelW + 24) + ',0)');
+    gCo.selectAll('rect').data(top15).join('rect')
+      .attr('x', 0)
+      .attr('y', function(d) { return yBand(d.type); })
+      .attr('width',  function(d) { return xCo(d.count); })
+      .attr('height', yBand.bandwidth())
+      .attr('fill', '#000');
+    gCo.selectAll('.rv').data(top15).join('text').attr('class','rv')
+      .attr('x', function(d) { return xCo(d.count) + 5; })
+      .attr('y', function(d) { return yBand(d.type) + yBand.bandwidth()/2 + 5; })
+      .attr('font-size', 12)
+      .text(function(d) { return d.count.toLocaleString(); });
+    gCo.append('g').attr('class','axis').attr('transform','translate(0,' + (H-mBot) + ')')
+      .call(d3.axisBottom(xCo).ticks(5).tickFormat(d3.format(',.0f')))
+      .selectAll('text').attr('font-size', 12);
+    var demandLabel = currentPeriod === 'all'
+      ? 'TOTAL CHECKOUTS (ALL TIME)'
+      : ('CHECKOUTS IN ' + currentPeriod.toUpperCase());
+    gCo.append('text').attr('x', barZoneW/2).attr('y', 14)
+      .attr('text-anchor','middle').attr('font-size', 12).attr('font-weight', 700)
+      .attr('letter-spacing','0.08em').text(demandLabel);
+
+    svg.selectAll('.domain').attr('stroke','#aaa');
+    svg.selectAll('.tick line').attr('stroke','#ccc');
+  }
+
+  //  Chart: Timeline 
+  function drawTimeline(filtered) {
+    d3.select('#chart-timeline').selectAll('*').remove();
+
+    var data;
+    if (currentPeriod === 'all') {
+      var byYear = d3.rollup(filtered, function(v) { return v.length; },
+        function(d) { return d.dateOut.getFullYear(); });
+      data = Array.from(byYear, function(e) { return { key: new Date(e[0], 0, 1), count: e[1] }; })
+               .sort(function(a,b) { return a.key - b.key; });
+      document.getElementById('timeline-note').textContent = 'Annual totals \u00b7 All time';
+    } else {
+      var byMonth = d3.rollup(filtered, function(v) { return v.length; },
+        function(d) { return d3.timeMonth(d.dateOut).getTime(); });
+      data = Array.from(byMonth, function(e) { return { key: new Date(e[0]), count: e[1] }; })
+               .sort(function(a,b) { return a.key - b.key; });
+      document.getElementById('timeline-note').textContent = 'Monthly totals \u00b7 ' + currentPeriod;
+    }
+
+    if (data.length < 2) return;
+
+    var el     = document.getElementById('chart-timeline');
+    var totalW = el.clientWidth || 1100;
+    var margin = { top:24, right:24, bottom:56, left:68 };
+    var H  = 300;
+    var iW = totalW - margin.left - margin.right;
+    var iH = H - margin.top - margin.bottom;
+
+    var svg = d3.select('#chart-timeline').append('svg').attr('width', totalW).attr('height', H);
+    var g   = svg.append('g').attr('transform','translate(' + margin.left + ',' + margin.top + ')');
+
+    var x = d3.scaleTime().domain(d3.extent(data, function(d) { return d.key; })).range([0, iW]);
+    var y = d3.scaleLinear().domain([0, d3.max(data, function(d) { return d.count; }) * 1.15]).range([iH, 0]);
+
+    // Grid
+    g.append('g').attr('class','grid')
+      .call(d3.axisLeft(y).ticks(5).tickSize(-iW).tickFormat(''));
+    g.selectAll('.grid .domain').remove();
+
+    // Area
+    g.append('path').datum(data)
+      .attr('fill','#ebebeb')
+      .attr('d', d3.area()
+        .x(function(d) { return x(d.key); })
+        .y0(iH).y1(function(d) { return y(d.count); }));
+
+    // Line
+    g.append('path').datum(data)
+      .attr('fill','none').attr('stroke','#000').attr('stroke-width', 2)
+      .attr('d', d3.line()
+        .x(function(d) { return x(d.key); })
+        .y(function(d) { return y(d.count); }));
+
+    // Dots
+    g.selectAll('circle').data(data).join('circle')
+      .attr('cx', function(d) { return x(d.key); })
+      .attr('cy', function(d) { return y(d.count); })
+      .attr('r', 4).attr('fill','#000');
+
+    // X axis
+    var xAxis = (currentPeriod === 'all')
+      ? d3.axisBottom(x).ticks(d3.timeYear.every(1)).tickFormat(d3.timeFormat('%Y'))
+      : d3.axisBottom(x).ticks(d3.timeMonth.every(1)).tickFormat(d3.timeFormat('%b'));
+    g.append('g').attr('class','axis').attr('transform','translate(0,' + iH + ')')
+      .call(xAxis)
+      .selectAll('text').attr('font-size',12).attr('transform','rotate(-40)').attr('text-anchor','end');
+
+    // Y axis
+    g.append('g').attr('class','axis')
+      .call(d3.axisLeft(y).ticks(5).tickFormat(d3.format(',d')))
+      .selectAll('text').attr('font-size', 12);
+
+    // Summer dip annotation (2023 only)
+    if (currentPeriod === '2023') {
+      var ax = x(new Date(2023, 6, 15));
+      if (ax > 0 && ax < iW) {
+        g.append('line')
+          .attr('x1',ax).attr('x2',ax).attr('y1',y(150)).attr('y2',y(700))
+          .attr('stroke','#000').attr('stroke-width',1).attr('stroke-dasharray','4,3');
+        g.append('text').attr('x',ax+6).attr('y',y(500))
+          .attr('font-size',12).attr('fill','#555').text('Summer dip');
+      }
+    }
+
+    svg.selectAll('.domain').attr('stroke','#aaa');
+    svg.selectAll('.tick line').attr('stroke','#ccc');
+  }
+
+  // Populate year dropdown dynamically from data
+  var years = Array.from(new Set(checkouts.map(function(d) {
+    return d.dateOut.getFullYear();
+  }))).sort();
+  var sel = document.getElementById('year-select');
+  years.forEach(function(yr) {
+    var opt = document.createElement('option');
+    opt.value = yr;
+    opt.textContent = yr;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', function() {
+    update(this.value);
+  });
+
+  // Boot
+  update('all');
+
+}).catch(function(err) {
+  var el = document.getElementById('loading');
+  el.innerHTML = 'Error loading CSV: ' + err.message +
+    '<br><small>If this is a CORS error, serve this folder with a local server:<br>' +
+    '<code>python -m http.server 8080</code> then open http://localhost:8080</small>';
+  el.style.color = '#900';
+});
+
+function drawDayOfWeek(filtered) {
+  d3.select('#chart-dow').selectAll('*').remove();
+  if (!filtered.length) return;
+
+  var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var counts = [0,0,0,0,0,0,0];
+  filtered.forEach(function(d) { counts[d.dateOut.getDay()]++; });
+  var data = dayNames.map(function(name, i) { return { day: name, count: counts[i] }; });
+
+  var el = document.getElementById('chart-dow');
+  var totalW = el.clientWidth || 1100;
+  var H = 480;
+  var cx = totalW / 2;
+  var cy = H / 2;
+  var innerR = 58;
+  var outerMax = Math.min(cx - 90, cy - 72);
+
+  var svg = d3.select('#chart-dow').append('svg').attr('width', totalW).attr('height', H);
+  var g = svg.append('g').attr('transform', 'translate(' + cx + ',' + cy + ')');
+
+  var n = 7;
+  var gap = 0.07;
+  var angleStep = (2 * Math.PI) / n;
+  var startOffset = -Math.PI / 2; // 12 o'clock
+
+  var maxCount = d3.max(data, function(d) { return d.count; });
+  var rScale = d3.scaleLinear().domain([0, maxCount]).range([innerR, outerMax]);
+
+  data.forEach(function(d, i) {
+    d.startAngle = startOffset + i * angleStep + gap;
+    d.endAngle   = startOffset + (i + 1) * angleStep - gap;
+    d.outerRadius = rScale(d.count);
+    d.midAngle   = startOffset + (i + 0.5) * angleStep;
+  });
+
+  var arcGen = d3.arc()
+    .innerRadius(innerR)
+    .outerRadius(function(d) { return d.outerRadius; })
+    .startAngle(function(d) { return d.startAngle; })
+    .endAngle(function(d) { return d.endAngle; });
+
+  // Reference circles
+  [0.33, 0.66, 1].forEach(function(t) {
+    g.append('circle')
+      .attr('r', rScale(maxCount * t))
+      .attr('fill', 'none')
+      .attr('stroke', '#ccc')
+      .attr('stroke-dasharray', '3,4');
+  });
+
+  // Bars
+  g.selectAll('path.arc-bar').data(data).join('path').attr('class','arc-bar')
+    .attr('d', arcGen)
+    .attr('fill', '#000');
+
+  // Labels: day name + count on two lines, at fixed outer ring
+  var labelR = outerMax + 38;
+  g.selectAll('.day-lbl').data(data).join('text').attr('class','day-lbl')
+    .attr('transform', function(d) {
+      return 'translate(' + Math.cos(d.midAngle) * labelR + ',' + Math.sin(d.midAngle) * labelR + ')';
+    })
+    .each(function(d) {
+      d3.select(this).append('tspan')
+        .attr('x', 0).attr('dy', '-0.4em')
+        .attr('text-anchor', 'middle').attr('font-size', 14)
+        .text(d.day);
+      d3.select(this).append('tspan')
+        .attr('x', 0).attr('dy', '1.5em')
+        .attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', '#666')
+        .text(d.count.toLocaleString());
+    });
+
+  // Centre label
+  g.append('text').attr('text-anchor','middle').attr('dy','0.35em')
+    .attr('font-size', 11).attr('letter-spacing','0.12em').attr('fill','#aaa')
+    .text('DAY OF WEEK');
+}
+
+function drawOverdueRanking(period) {
+  var el = document.getElementById('chart-overdue-ranking');
+  el.innerHTML = '';
+
+  var items = OVERDUE_ITEMS.filter(function(d) {
+    if (period === 'all') return true;
+    return d.Due && d.Due.slice(0, 4) === period;
+  });
+
+  items = items.slice().sort(function(a, b) { return b.DaysOverdue - a.DaysOverdue; }).slice(0, 10);
+
+  document.getElementById('overdue-note').textContent =
+    (period === 'all' ? 'All time' : period) +
+    ' \u00b7 ' + items.length + ' item' + (items.length !== 1 ? 's' : '') +
+    ' never returned \u00b7 sorted by days overdue';
+
+  if (!items.length) {
+    el.innerHTML = '<p style="color:#999;font-size:14px">No overdue items for this period.</p>';
+    return;
+  }
+
+  var table = document.createElement('table');
+  table.style.cssText = 'width:100%;border-collapse:collapse;font-size:14px;';
+
+  var thead = table.createTHead();
+  var hrow = thead.insertRow();
+  ['Model', 'Due Date', 'Days Overdue'].forEach(function(h, i) {
+    var th = document.createElement('th');
+    th.textContent = h;
+    th.style.cssText = 'text-align:' + (i === 2 ? 'right' : 'left') +
+      ';padding:10px 14px;border-bottom:2px solid #000;font-size:12px;' +
+      'letter-spacing:0.08em;text-transform:uppercase;font-weight:700;';
+    hrow.appendChild(th);
+  });
+
+  var tbody = table.createTBody();
+  items.forEach(function(d, idx) {
+    var row = tbody.insertRow();
+    row.style.borderBottom = '1px solid #e5e5e5';
+    var cells = [d.Model, d.Due, d.DaysOverdue.toLocaleString()];
+    cells.forEach(function(val, i) {
+      var td = row.insertCell();
+      td.textContent = val;
+      td.style.cssText = 'padding:9px 14px;text-align:' + (i === 2 ? 'right' : 'left') + ';';
+      if (i === 2) {
+        td.style.fontVariantNumeric = 'tabular-nums';
+        if (idx === 0) td.style.fontWeight = '700';
+      }
+    });
+  });
+
+  el.appendChild(table);
+}
+</script>
+</body>
+</html>
